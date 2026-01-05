@@ -1,0 +1,145 @@
+import 'dart:ui';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dashfindai/UI/CreateProfile.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'CamActivity.dart';
+import 'FindingDashBoard.dart';
+import 'Nearby.dart';
+import 'Profile.dart';
+import 'UserChat.dart';
+
+class BottomNavBar extends StatefulWidget {
+  const BottomNavBar({Key? key, this.page}) : super(key: key);
+  final int? page;
+
+  @override
+  State<BottomNavBar> createState() => _BottomNavBarState();
+}
+
+class _BottomNavBarState extends State<BottomNavBar> {
+  int _selectedIndex = 0;
+
+  static final List<Widget> _widgetOptions = <Widget>[
+    HomeActivity(),
+    ChatListScreen(),
+    SimilarItemsView(),
+    Profile(),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _checkIfSignedIn();
+    _selectedIndex = widget.page ?? 0;
+  }
+
+  void _checkIfSignedIn() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final doc = await FirebaseFirestore.instance
+        .collection('Users')
+        .doc(user.uid)
+        .get();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+
+      if (!doc.exists) {
+        Navigator.pushReplacement(
+          context,
+          CupertinoPageRoute(
+            builder: (_) => const ProfileInfoScreen(),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme
+        .of(context)
+        .colorScheme;
+    final isDark = Theme
+        .of(context)
+        .brightness == Brightness.dark;
+
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: scheme.background,
+        statusBarIconBrightness:
+        isDark ? Brightness.light : Brightness.dark,
+      ),
+    );
+
+    return Scaffold(
+      extendBody: true,
+
+      body: Center(
+        child: _widgetOptions.elementAt(
+          _selectedIndex < _widgetOptions.length ? _selectedIndex : 0,
+        ),
+      ),
+
+      // ✅ FIXED BOTTOM NAV (NO OVERFLOW)
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15),
+          child: BottomNavigationBar(
+            currentIndex: _selectedIndex,
+            onTap: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+
+            backgroundColor: scheme.surface,
+            elevation: 0,
+            type: BottomNavigationBarType.fixed,
+
+            selectedItemColor: scheme.primary,
+            unselectedItemColor:
+            scheme.onSurface.withOpacity(0.5),
+
+            selectedIconTheme: IconThemeData(
+              color: scheme.primary,
+              size: 26,
+            ),
+            unselectedIconTheme: IconThemeData(
+              color: scheme.onSurface.withOpacity(0.5),
+              size: 26,
+            ),
+
+            showSelectedLabels: true,
+            showUnselectedLabels: true,
+
+            items: const [
+              BottomNavigationBarItem(
+                icon: Icon(Icons.search_sharp),
+                label: 'Home',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.chat_bubble),
+                label: 'Contact',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.radar),
+                label: 'Finding Now',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.person_outline),
+                label: 'Profile',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

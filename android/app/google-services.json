@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "2480269402",
+    "project_id": "dashfind-51c9b",
+    "storage_bucket": "dashfind-51c9b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:2480269402:android:914e8819cb44b47c9d9063",
+        "android_client_info": {
+          "package_name": "com.example.dashfind"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAP7lYPHaO2f2Rjss7o-6gmu1pHb2aC-tE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:2480269402:android:91bcf8937d9215cb9d9063",
+        "android_client_info": {
+          "package_name": "com.syneidisi.dashfindai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAP7lYPHaO2f2Rjss7o-6gmu1pHb2aC-tE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
