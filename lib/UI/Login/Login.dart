@@ -3,9 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import 'BottomNavigationBar.dart';
-import 'CreateProfile.dart';
+import '../BottomNavigationBar.dart';
 import 'Email_verification.dart';
+
 
 /// Simple Login page using Firebase Auth (Email & Password)
 /// Assumes Firebase.initializeApp() has already been called in main().

@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../UI/ChatScreen.dart';
+import '../UI/Connect/ChatScreen.dart';
 import 'RotatingImages.dart';
 
 class ChatTile extends StatelessWidget {

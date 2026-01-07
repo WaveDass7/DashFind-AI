@@ -97,15 +97,15 @@ class FindingItemCardMap extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
             child: Row(
               children: [
-                SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: scheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 10),
+                // SizedBox(
+                //   width: 14,
+                //   height: 14,
+                //   child: CircularProgressIndicator(
+                //     strokeWidth: 2,
+                //     color: scheme.primary,
+                //   ),
+                // ),
+               // const SizedBox(width: 10),
                 Text(
                   "AI is searching nearby",
                   style: TextStyle(

@@ -1,16 +1,17 @@
 import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:dashfindai/UI/CreateProfile.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'CamActivity.dart';
-import 'FindingDashBoard.dart';
-import 'Nearby.dart';
-import 'Profile.dart';
-import 'UserChat.dart';
+
+import 'FindingNow/FindingDashBoard.dart';
+import 'Home/CamActivity.dart';
+import 'Login/CreateProfile.dart';
+import 'FindingNow/Nearby.dart';
+import 'Profile/Profile.dart';
+import 'Connect/UserChat.dart';
 
 class BottomNavBar extends StatefulWidget {
   const BottomNavBar({Key? key, this.page}) : super(key: key);
@@ -126,7 +127,7 @@ class _BottomNavBarState extends State<BottomNavBar> {
               ),
               BottomNavigationBarItem(
                 icon: Icon(Icons.chat_bubble),
-                label: 'Contact',
+                label: 'Connect',
               ),
               BottomNavigationBarItem(
                 icon: Icon(Icons.radar),

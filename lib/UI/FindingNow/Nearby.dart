@@ -4,7 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
-import '../BusinessLogic/nearby_lost_items_provider.dart';
+import '../../BusinessLogic/nearby_lost_items_provider.dart';
 
 class NearbyLostItems extends StatefulWidget {
   const NearbyLostItems({super.key});

@@ -4,11 +4,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_gemini/flutter_gemini.dart';
 import 'package:provider/provider.dart';
 
+import 'BusinessLogic/LatestItemProvider.dart';
 import 'BusinessLogic/nearby_lost_items_provider.dart';
 import 'BusinessLogic/simillar_items_provider.dart';
 import 'Theme/Theme.dart';
 import 'UI/BottomNavigationBar.dart';
-import 'UI/Login.dart';
+import 'UI/Login/Login.dart';
 
 
 void main() async {
@@ -31,6 +32,7 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => SimilarItemsProvider(),
         ),
+        ChangeNotifierProvider(create: (_) => LatestItemProvider()),
       ],
       child: MaterialApp(
         title: 'DashFind AI',

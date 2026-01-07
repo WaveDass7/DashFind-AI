@@ -3,52 +3,58 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class SimilarItemsProvider extends ChangeNotifier {
-  // --- State Variables ---
-  bool _isLoading = true;
+  bool _isScanning = false;
   String? _error;
-  Map<String, dynamic>? _latestItem;
   List<dynamic> _similarItems = [];
-  String? _searchStrategy;
 
-  // Getters
-  bool get isLoading => _isLoading;
+  bool get isScanning => _isScanning;
   String? get error => _error;
-  Map<String, dynamic>? get latestItem => _latestItem;
   List<dynamic> get similarItems => _similarItems;
-  String? get searchStrategy => _searchStrategy;
 
-  SimilarItemsProvider();
+  Future<void> scanForSimilarItems(Map<String, dynamic>? referenceItem) async {
+    if (referenceItem == null) {
+      _error = "No reference item found to match against.";
+      notifyListeners();
+      return;
+    }
 
-  // In SimilarItemsProvider.dart
-
-  Future<void> fetchItems() async {
-    if (FirebaseAuth.instance.currentUser == null) return;
-
-    _isLoading = true;
+    _isScanning = true;
     _error = null;
-    notifyListeners(); // Updates UI to show spinner
+    _similarItems = []; // Clear previous results
+    notifyListeners();
 
     try {
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('getSimilarLostItems')
-          .call();
+      final HttpsCallable callable = FirebaseFunctions.instance.httpsCallable('getSimilarLostItems');
 
-      final data = result.data as Map<dynamic, dynamic>?;
+      // Sending payload. Note: use 'id' or 'docId' based on your Firestore structure
+      final result = await callable.call({
+        'itemId': referenceItem['id'] ?? referenceItem['docId'],
+        'category': referenceItem['category'],
+      });
 
-      if (data != null) {
-        _latestItem = data['latest'] != null ? Map<String, dynamic>.from(data['latest']) : null;
+      final data = result.data;
 
-        // Safety check for list
-        final list = data['similar'] as List?;
-        _similarItems = list ?? [];
+      if (data != null && data is Map) {
+        // --- DEFENSIVE PARSING ---
+        // We check for all possible keys the backend might be sending
+        final dynamic rawList = data['similar'] ??      // original dummy key
+            data['simillar'] ??     // typo version
+            data['results'] ??       // standard version
+            data['matches'];         // alternative
 
-        _searchStrategy = data['debug_strategy'];
+        if (rawList is List) {
+          _similarItems = rawList;
+        } else {
+          _similarItems = [];
+          debugPrint("Cloud Function returned success but no list found in: $data");
+        }
       }
     } catch (e) {
       _error = e.toString();
+      debugPrint("SimilarItemsProvider Error: $e");
     } finally {
-      // Ensures loading stops even if error occurs
-      _isLoading = false;
+      _isScanning = false;
       notifyListeners();
     }
-  }}
+  }
+}

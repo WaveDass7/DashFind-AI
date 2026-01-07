@@ -2,9 +2,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'ListLostItem.dart';
+
 import 'Login.dart';
-import 'WithPrompt.dart';
+import '../Home/WithPrompt.dart';
 
 /// Simple Signup page using Firebase Auth (Email & Password)
 /// NOTE: This page assumes you've already initialized Firebase in your app

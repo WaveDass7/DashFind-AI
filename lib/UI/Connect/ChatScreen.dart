@@ -2,10 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../Utils/ChatAppBar.dart';
-import '../Utils/ChatScreen.dart';
-import '../Utils/ItemHeader.dart';
-import '../Utils/ReplyPreview.dart';
+import '../../Utils/ChatAppBar.dart';
+import '../../Utils/ChatScreen.dart';
+import '../../Utils/ItemHeader.dart';
+import '../../Utils/ReplyPreview.dart';
 
 class ChatScreen extends StatefulWidget {
   final String chatId;
