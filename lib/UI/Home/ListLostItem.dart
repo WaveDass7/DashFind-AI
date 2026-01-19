@@ -367,12 +367,13 @@ Return only valid JSON.
 
   Future<void> _saveMetadata() async {
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
       _showSnackBar('You must be logged in.', isError: true);
       return;
     }
 
-    // Validation: Ensure location is set
+    // Validation
     if (_currentPosition == null) {
       _showSnackBar('Please verify the location first.', isError: true);
       return;
@@ -381,21 +382,29 @@ Return only valid JSON.
     setState(() => _isLoading = true);
 
     try {
-      // UPDATED: Use the state position (which might be manually edited)
-      // instead of fetching fresh GPS
-      final geoPoint = GeoPoint(_currentPosition!.latitude, _currentPosition!.longitude);
+      final geoPoint = GeoPoint(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+      );
 
+      /// Create new document reference early
       final docRef = FirebaseFirestore.instance.collection('all_items').doc();
 
+      // --------------------------
+      // STEP 1 → Upload All Images
+      // --------------------------
       List<String> imageUrls = [];
       try {
         final uploadTasks = _pickedImages.map((file) async {
-          final String fileName = '${DateTime.now().millisecondsSinceEpoch}_${file.path.split('/').last}';
+          final String fileName =
+              '${DateTime.now().millisecondsSinceEpoch}_${file.path.split('/').last}';
+
           final Reference ref = FirebaseStorage.instance
               .ref()
               .child('lost_items_images')
               .child(docRef.id)
               .child(fileName);
+
           await ref.putFile(file);
           return await ref.getDownloadURL();
         }).toList();
@@ -405,14 +414,37 @@ Return only valid JSON.
         throw Exception('Image upload failed: $e');
       }
 
-      final String summary = (_pendingMetadata!['summary'] as String?) ?? 'Found Item';
-      final List<String> tags = (_pendingMetadata!['tags'] is List)
+      // Extract metadata
+      final String summary =
+          (_pendingMetadata?['summary'] as String?) ?? 'Found Item';
+
+      final List<String> tags = (_pendingMetadata?['tags'] is List)
           ? List<String>.from(_pendingMetadata!['tags'])
           : [];
-      final List<String> keyPoints = (_pendingMetadata!['keyPoints'] is List)
+
+      final List<String> keyPoints = (_pendingMetadata?['keyPoints'] is List)
           ? List<String>.from(_pendingMetadata!['keyPoints'])
           : [];
 
+      // -----------------------------------
+      // STEP 2 → Set all existing items inactive
+      // -----------------------------------
+      final QuerySnapshot existingItems = await FirebaseFirestore.instance
+          .collection('all_items')
+          .where('userId', isEqualTo: user.uid)
+          .get();
+
+      WriteBatch batch = FirebaseFirestore.instance.batch();
+
+      for (var doc in existingItems.docs) {
+        batch.update(doc.reference, {'is_active': false});
+      }
+
+      await batch.commit();
+
+      // -----------------------------------
+      // STEP 3 → Save new active item
+      // -----------------------------------
       await docRef.set({
         'docId': docRef.id,
         'userId': user.uid,
@@ -421,11 +453,13 @@ Return only valid JSON.
         'tags': tags,
         'key_points': keyPoints.join(''),
         'location': geoPoint,
-        'location_address': _locationAddress, // Optional: save address string too
+        'location_address': _locationAddress,
+        'is_active': true,
         'timestamp': Timestamp.now(),
         'images': imageUrls,
       });
 
+      // UI success
       _showSnackBar('Item Listed Successfully!');
 
       setState(() {
@@ -433,11 +467,13 @@ Return only valid JSON.
         _pendingMetadata = null;
         _isLoading = false;
       });
+
     } catch (e) {
       _showSnackBar('Save Error: $e', isError: true);
       setState(() => _isLoading = false);
     }
   }
+
 
   Future<Position> _getCurrentLocation() async {
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -480,7 +516,7 @@ Return only valid JSON.
     if (hasImages) {
       if (isStepTwo) {
         buttonText = "2. List Lost Item";
-        buttonColor = Colors.green.shade700;
+        buttonColor = Colors.blue;
         foregroundColor = Colors.white;
         buttonIcon = Icons.check_circle;
       } else {

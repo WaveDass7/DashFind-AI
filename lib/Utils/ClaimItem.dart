@@ -4,11 +4,28 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../UI/Connect/ChatScreen.dart';
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../UI/Connect/ChatScreen.dart';
+import 'dart:io';
+
 
 class ClaimBottomSheet extends StatefulWidget {
   final Map<String, dynamic> item;
   final Map<String, dynamic> Lostitem;
-  const ClaimBottomSheet({super.key, required this.item,required this.Lostitem});
+
+  const ClaimBottomSheet({
+    super.key,
+    required this.item,
+    required this.Lostitem,
+  });
 
   @override
   State<ClaimBottomSheet> createState() => _ClaimBottomSheetState();
@@ -16,51 +33,95 @@ class ClaimBottomSheet extends StatefulWidget {
 
 class _ClaimBottomSheetState extends State<ClaimBottomSheet> {
   final _imeiController = TextEditingController();
-  bool _imeiError = false;
-  bool _loadingGemini = true;
-  String? _geminiResult;
 
-  bool get _isPhone {
-    final summary = (widget.item['summary'] ?? '').toString().toLowerCase();
-    return summary.contains('phone') ||
-        summary.contains('mobile') ||
-        summary.contains('iphone') ||
-        summary.contains('android');
+  File? _billImage;
+  bool _uploading = false;
+
+  /// ---------------- RULES ----------------
+
+  bool get _isClaiming {
+    return widget.item['type'] == 'found_item';
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _callGemini();
+  bool get _isPhoneOrExpensive {
+    final text = (widget.item['summary'] ?? '').toString().toLowerCase();
+    return text.contains('phone') ||
+        text.contains('mobile') ||
+        text.contains('iphone') ||
+        text.contains('android') ||
+        text.contains('gold') ||
+        text.contains('jewellery') ||
+        text.contains('watch') ||
+        text.contains('laptop');
   }
 
-  Future<void> openClaimChat({
-    required BuildContext context,
-    required String foundItemId,
-    required String foundUserId,
-    required String lostItemId,
-  }) async {
-    final currentUser = FirebaseAuth.instance.currentUser!;
-    final chatId = "${lostItemId}_$foundItemId";
+  String get _buttonText {
+    return _isClaiming ? "Claim This Item" : "Report to Owner";
+  }
+
+  /// ---------------- IMAGE PICK ----------------
+
+  Future<void> _pickBillImage() async {
+    final picker = ImagePicker();
+    final img = await picker.pickImage(source: ImageSource.gallery);
+    if (img != null) {
+      setState(() => _billImage = File(img.path));
+    }
+  }
+
+  /// ---------------- CHAT + PROOF ----------------
+
+  Future<void> _submit(BuildContext context) async {
+    // 🔒 Enforce proof ONLY when claiming
+    if (_isClaiming && _isPhoneOrExpensive && _billImage == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Ownership proof is required")),
+      );
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser!;
+    final chatId =
+        "${widget.Lostitem['docId']}_${widget.item['docId']}";
 
     final chatRef =
     FirebaseFirestore.instance.collection('chats').doc(chatId);
 
-    final snap = await chatRef.get();
-
-    if (!snap.exists) {
+    if (!(await chatRef.get()).exists) {
       await chatRef.set({
         "chatId": chatId,
-        "users": [currentUser.uid, foundUserId],
-        "lostItemId": lostItemId,
-        "foundItemId": foundItemId,
+        "users": [user.uid, widget.item['userId']],
+        "lostItemId": widget.Lostitem['docId'],
+        "foundItemId": widget.item['docId'],
         "lastMessage": "",
         "lastMessageTime": FieldValue.serverTimestamp(),
-        "lastSenderId": "",
-        "unread": {
-          currentUser.uid: 0,
-          foundUserId: 0,
-        }
+        "is_active": true,
+        "lastSenderId": user.uid,
+      });
+    }
+
+    // 🔥 Upload bill as FIRST MESSAGE (only when claiming)
+    if (_isClaiming && _billImage != null) {
+      setState(() => _uploading = true);
+
+      final ref = FirebaseStorage.instance.ref(
+        "chat_proofs/$chatId/${DateTime.now().millisecondsSinceEpoch}.jpg",
+      );
+
+      final upload = await ref.putFile(_billImage!);
+      final url = await upload.ref.getDownloadURL();
+
+      await chatRef.collection('messages').add({
+        "type": "image",
+        "imageUrl": url,
+        "text": "Ownership proof document",
+        "senderId": user.uid,
+        "timestamp": FieldValue.serverTimestamp(),
+      });
+
+      await chatRef.update({
+        "lastMessage": "Ownership proof document",
+        "lastMessageTime": FieldValue.serverTimestamp(),
       });
     }
 
@@ -72,43 +133,10 @@ class _ClaimBottomSheetState extends State<ClaimBottomSheet> {
     );
   }
 
-
-  Future<void> _callGemini() async {
-    try {
-      // 🔥 Replace this with your real Gemini Cloud Function / API
-      await Future.delayed(const Duration(seconds: 2));
-
-      setState(() {
-        _geminiResult =
-        "AI analysis suggests a high probability this item matches your lost item.";
-        _loadingGemini = false;
-      });
-    } catch (e) {
-      setState(() {
-        _geminiResult = "AI verification failed.";
-        _loadingGemini = false;
-      });
-    }
-  }
-
-  void _onClaim() {
-    if (_isPhone && _imeiController.text.trim().isEmpty) {
-      setState(() => _imeiError = true);
-      return;
-    }
-
-    Navigator.pop(context);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Claim request sent")),
-    );
-
-    // 🔥 Firestore / Cloud Function call goes here
-  }
+  /// ---------------- UI ----------------
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final images = widget.item['images'] as List? ?? [];
 
     return Padding(
@@ -122,20 +150,21 @@ class _ClaimBottomSheetState extends State<ClaimBottomSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // --- Drag Handle ---
+
+            /// DRAG HANDLE
             Center(
               child: Container(
                 width: 40,
                 height: 4,
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: scheme.outline.withOpacity(0.3),
+                  color: Colors.grey.shade400,
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
             ),
 
-            // --- Images ---
+            /// IMAGES
             if (images.isNotEmpty)
               SizedBox(
                 height: 90,
@@ -156,74 +185,65 @@ class _ClaimBottomSheetState extends State<ClaimBottomSheet> {
 
             const SizedBox(height: 16),
 
-            // --- Summary ---
+            /// SUMMARY
             Text(
-              widget.item['summary'] ?? 'No summary',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-
-            const SizedBox(height: 12),
-
-            // --- Gemini Result ---
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.surfaceVariant,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: _loadingGemini
-                  ? const Row(
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 10),
-                  Text("AI verifying match…"),
-                ],
-              )
-                  : Text(
-                _geminiResult ?? '',
-                style: TextStyle(color: scheme.onSurfaceVariant),
+              widget.item['summary'] ?? '',
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
 
-            // --- IMEI (Only for Phones) ---
-            if (_isPhone)
-              TextField(
+            /// PROOF UI — ONLY WHEN CLAIMING
+            if (_isClaiming)
+              !_isPhoneOrExpensive
+                  ? TextField(
                 controller: _imeiController,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
                   labelText: "IMEI Number",
-                  errorText: _imeiError ? "IMEI is required" : null,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                onChanged: (_) => setState(() => _imeiError = false),
+              )
+                  : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _pickBillImage,
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text("Upload Ownership Bill"),
+                  ),
+                  if (_billImage != null)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        "Bill selected ✔",
+                        style: TextStyle(color: Colors.green),
+                      ),
+                    ),
+                ],
               ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
-            // --- Claim Button ---
+            /// ACTION BUTTON
             SizedBox(
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: (){
-                    openClaimChat(context: context, foundItemId: widget.item['docId'] , foundUserId: widget.item['userId'], lostItemId: widget.Lostitem['docId'] );
-                  },
-                style: ElevatedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                onPressed: _uploading ? null : () => _submit(context),
+                child: _uploading
+                    ? const CircularProgressIndicator()
+                    : Text(
+                  _buttonText,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
                   ),
-                ),
-                child: const Text(
-                  "Claim This Item",
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
             ),

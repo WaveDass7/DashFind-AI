@@ -2,30 +2,30 @@ import 'package:flutter/material.dart';
 
 Widget buildDraggableInfoSheet() {
   return DraggableScrollableSheet(
-    initialChildSize: 0.25,
-    minChildSize: 0.15,
-    maxChildSize: 0.8,
+    initialChildSize: 0.5,
+    minChildSize: 0.12,
+    maxChildSize: 0.85,
     builder: (context, scrollController) {
       final theme = Theme.of(context);
       final colorScheme = theme.colorScheme;
 
       return Container(
         decoration: BoxDecoration(
-          color: colorScheme.surface,
+          color: colorScheme.surface.withOpacity(0.95),
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(28),
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
-              blurRadius: 20,
+              color: Colors.black.withOpacity(0.12),
+              blurRadius: 25,
               offset: const Offset(0, -4),
             ),
           ],
         ),
         child: Column(
           children: [
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
 
             // Drag handle
             Container(
@@ -37,36 +37,40 @@ Widget buildDraggableInfoSheet() {
               ),
             ),
 
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
 
             Expanded(
               child: ListView(
                 controller: scrollController,
-                padding: const EdgeInsets.all(16),
-                children: const [
-                  _InfoTile(
-                    assetPath: "assets/images/1.png",
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: [
+                  AnimatedInfoTile(
+                    icon: Icons.search_rounded,
                     title: "Lost Item",
                     description:
-                    "Report items you have lost and let AI help you find them.",
+                    "Easily report your lost item and let our AI begin searching immediately.",
+                    delay: 100,
                   ),
-                  _InfoTile(
-                    assetPath: "assets/images/2.png",
+                  AnimatedInfoTile(
+                    icon: Icons.check_circle_outline,
                     title: "Found Item",
                     description:
-                    "Upload items you’ve found to help return them.",
+                    "Upload any item you’ve found and help it get back to the rightful owner.",
+                    delay: 200,
                   ),
-                  _InfoTile(
-                    assetPath: "assets/images/3.png",
+                  AnimatedInfoTile(
+                    icon: Icons.auto_mode_rounded,
                     title: "AI Matching",
                     description:
-                    "Smart AI matches lost and found items instantly.",
+                    "AI finds items that closely match your report instantly.",
+                    delay: 300,
                   ),
-                  _InfoTile(
-                    assetPath: "assets/images/4.png",
+                  AnimatedInfoTile(
+                    icon: Icons.location_on_outlined,
                     title: "Nearby Search",
                     description:
-                    "Search for items around your location in real-time.",
+                    "Browse items found around your current location with real-time updates.",
+                    delay: 400,
                   ),
                 ],
               ),
@@ -78,78 +82,134 @@ Widget buildDraggableInfoSheet() {
   );
 }
 
-class _InfoTile extends StatelessWidget {
-  final String assetPath;
+class AnimatedInfoTile extends StatefulWidget {
+  final IconData icon;
   final String title;
   final String description;
+  final int delay;
 
-  const _InfoTile({
-    required this.assetPath,
+  const AnimatedInfoTile({
+    super.key,
+    required this.icon,
     required this.title,
     required this.description,
+    required this.delay,
   });
+
+  @override
+  State<AnimatedInfoTile> createState() => _AnimatedInfoTileState();
+}
+
+class _AnimatedInfoTileState extends State<AnimatedInfoTile>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> fadeAnimation;
+  late Animation<Offset> slideAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 450),
+    );
+
+    fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeOut,
+      ),
+    );
+
+    slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.18),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+
+    Future.delayed(Duration(milliseconds: widget.delay), () {
+      if (mounted) _controller.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        color: colorScheme.surfaceVariant.withOpacity(0.55),
-        border: Border.all(
-          color: colorScheme.outline.withOpacity(0.12),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 🔹 BIG IMAGE
-          ClipRRect(
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(20),
+    return FadeTransition(
+      opacity: fadeAnimation,
+      child: SlideTransition(
+        position: slideAnimation,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 18),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            color: colorScheme.surfaceVariant.withOpacity(0.4),
+            border: Border.all(
+              color: colorScheme.outline.withOpacity(0.08),
             ),
-            child: Image.asset(
-              assetPath,
-              height: 160,
-              fit: BoxFit.cover,
-            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.05),
+                blurRadius: 12,
+                offset: const Offset(0, 5),
+              ),
+            ],
           ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ICON
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colorScheme.primary.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(
+                  widget.icon,
+                  size: 28,
+                  color: colorScheme.primary,
+                ),
+              ),
+              const SizedBox(width: 16),
 
-          // 🔹 TEXT CONTENT
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: colorScheme.onSurface,
-                  ),
+              // TEXT
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.description,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        height: 1.45,
+                        color: colorScheme.onSurface.withOpacity(0.7),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  description,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    height: 1.5,
-                    color: colorScheme.onSurface.withOpacity(0.7),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

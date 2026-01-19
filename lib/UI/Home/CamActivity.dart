@@ -6,7 +6,9 @@ import 'package:dashfindai/UI/Home/Found.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../../BusinessLogic/ProfileProvider.dart';
 import '../../Utils/DraggableSheet.dart';
 
 import 'LostTabWidget.dart';
@@ -41,6 +43,7 @@ class _HomeActivityState extends State<HomeActivity>
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: 0);
+     context.read<ProfileProvider>();
     _setupCameras();
   }
 
@@ -161,7 +164,7 @@ class _HomeActivityState extends State<HomeActivity>
             ),
             const SizedBox(width: 6),
             Text(
-              "DashFind AI",
+              "DashFind",
               style: TextStyle(fontSize: 23, color: scheme.onSurface),
             ),
           ],
@@ -277,10 +280,21 @@ class _HomeActivityState extends State<HomeActivity>
                         color: Colors.black.withOpacity(0.5),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Text(
-                        "Click at least two pictures of the found item",
-                        style: TextStyle(
-                            color: Colors.white, fontSize: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "Found Something?",
+                            style: TextStyle(
+                                color: Colors.white, fontSize: 17,
+                            fontWeight: FontWeight.bold),
+                          ),
+                          const Text(
+                            "Click at least two pictures of the found item",
+                            style: TextStyle(
+                                color: Colors.white, fontSize: 10),
+                          ),
+                        ],
                       ),
                     ),
                     InkWell(
@@ -414,9 +428,7 @@ class _HomeActivityState extends State<HomeActivity>
                           width: 50,
                           height: 50,
                           decoration: BoxDecoration(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .primary,
+                            color: Colors.blue,
                             borderRadius: BorderRadius.circular(25),
                           ),
                           child: const Icon(Icons.arrow_forward,

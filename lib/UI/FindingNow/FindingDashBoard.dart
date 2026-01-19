@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dashfindai/UI/FindingNow/SearchHistory.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -8,7 +9,6 @@ import '../../BusinessLogic/LatestItemProvider.dart';
 import '../../BusinessLogic/simillar_items_provider.dart';
 import '../../Utils/ClaimItem.dart';
 import '../../Utils/FindingCard.dart';
-import '../../Utils/FindingItemCard.dart';
 import '../../Utils/ReverseTimmer.dart';
 // ... existing imports ...
 
@@ -45,6 +45,8 @@ class _SimilarItemsViewState extends State<SimilarItemsView> {
     return Scaffold(
       backgroundColor: scheme.background,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        centerTitle: false,
         title: Text(
           'Currently Finding',
           style: TextStyle(fontSize: 20, color: scheme.onSurface),
@@ -52,7 +54,11 @@ class _SimilarItemsViewState extends State<SimilarItemsView> {
         backgroundColor: scheme.surface,
         elevation: 0,
         actions: [
-          Icon(Icons.history),
+          GestureDetector(
+            onTap: (){
+              Navigator.push(context, MaterialPageRoute(builder: (_)=> const HistoryScreen()));
+            },
+              child: Icon(Icons.history)),
           SizedBox(width: 10,)
         ],
       ),
@@ -237,9 +243,10 @@ class _SimilarItemsViewState extends State<SimilarItemsView> {
   Widget _buildReferenceHeader(Map<String, dynamic> item) {
     final images = item['images'] as List?;
     return FindingItemCardMap(
+
       imageUrl: images != null && images.isNotEmpty ? images.first : null,
       summary: item['summary'] ?? 'No description',
-      location: _parseGeoPoint(item['location']),
+      location: _parseGeoPoint(item['location']), type: item['type'] ?? 'Not mentioned',
     );
   }
 
@@ -396,14 +403,34 @@ class _GradientScanBarState extends State<_GradientScanBar>
 class _MatchCard extends StatelessWidget {
   final Map<String, dynamic> item;
   final Map<String, dynamic> latestItem;
-  const _MatchCard({required this.item, required this.latestItem});
+
+  const _MatchCard({
+    required this.item,
+    required this.latestItem,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+
     final images = item['images'] as List?;
-    final imageUrl = (images != null && images.isNotEmpty) ? images[0] : null;
+    final String? imageUrl =
+    (images != null && images.isNotEmpty) ? images[0] : null;
+
     final String description = item['summary'] ?? 'No details available';
+    final String type = item['type'] ?? '';
+
+    /// -------- Button Text ----------
+    final String buttonText =
+    (type == "lost_item" || type == "lost_item_prompt")
+        ? "Report to owner"
+        : "View and Claim";
+
+    /// -------- Button Color ----------
+    final Color buttonColor =
+    (type == "lost_item" || type == "lost_item_prompt")
+        ? Colors.green // for reporting
+        : Colors.blue;         // default claim button
 
     return Container(
       decoration: BoxDecoration(
@@ -421,7 +448,7 @@ class _MatchCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Image Section
+          /// IMAGE
           Expanded(
             flex: 5,
             child: ClipRRect(
@@ -432,7 +459,7 @@ class _MatchCard extends StatelessWidget {
             ),
           ),
 
-          // Content Section
+          /// CONTENT
           Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -449,6 +476,7 @@ class _MatchCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
+
                 Text(
                   description,
                   maxLines: 2,
@@ -460,7 +488,7 @@ class _MatchCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
 
-                // Action Button
+                /// BUTTON
                 SizedBox(
                   width: double.infinity,
                   height: 36,
@@ -469,7 +497,7 @@ class _MatchCard extends StatelessWidget {
                       showModalBottomSheet(
                         context: context,
                         isScrollControlled: true,
-                        backgroundColor: Theme.of(context).colorScheme.surface,
+                        backgroundColor: scheme.surface,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
@@ -480,14 +508,18 @@ class _MatchCard extends StatelessWidget {
                       );
                     },
                     style: FilledButton.styleFrom(
+                      backgroundColor: buttonColor,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
                       padding: EdgeInsets.zero,
                     ),
-                    child: const Text(
-                      'View and Claim',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    child: Text(
+                      buttonText,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -499,6 +531,7 @@ class _MatchCard extends StatelessWidget {
     );
   }
 }
+
 
 class _HeroImage extends StatelessWidget {
   final String? imageUrl;

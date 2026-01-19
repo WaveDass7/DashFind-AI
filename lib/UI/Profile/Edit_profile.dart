@@ -49,13 +49,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final user = _auth.currentUser;
     if (user == null) return;
 
-    final doc =
-    await _firestore.collection("Users").doc(user.uid).get();
-
+    final doc = await _firestore.collection("Users").doc(user.uid).get();
     if (!doc.exists) return;
 
     final data = doc.data()!;
-
     _nameController.text = data["name"] ?? "";
     _middleNameController.text = data["middleName"] ?? "";
     _fathersNameController.text = data["fathersName"] ?? "";
@@ -71,15 +68,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   // ============================================================
 
   Future<void> _pickImage() async {
-    final picked =
-    await ImagePicker().pickImage(source: ImageSource.gallery);
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (picked == null) return;
 
     setState(() => _profileImage = File(picked.path));
   }
 
   // ============================================================
-  // LOCATION
+  // LOCATION UPDATE
   // ============================================================
 
   Future<void> _getLocation() async {
@@ -88,11 +84,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           desiredAccuracy: LocationAccuracy.high);
       _position = pos;
 
-      final placemarks =
-      await placemarkFromCoordinates(pos.latitude, pos.longitude);
-
-      if (placemarks.isNotEmpty) {
-        final p = placemarks.first;
+      final marks = await placemarkFromCoordinates(pos.latitude, pos.longitude);
+      if (marks.isNotEmpty) {
+        final p = marks.first;
         setState(() {
           _locality = [
             p.subLocality,
@@ -105,11 +99,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   // ============================================================
-  // UPLOAD IMAGE (ONLY IF CHANGED)
+  // UPLOAD IMAGE
   // ============================================================
 
   Future<String?> _uploadProfileImage(String uid) async {
-    if (_profileImage == null) return _existingImageUrl;
+    if (_profileImage == null) return _existingImageUrl; // unchanged
 
     final ref = _storage.ref().child(
         "profile_images/$uid/${DateTime.now().millisecondsSinceEpoch}_${p.basename(_profileImage!.path)}");
@@ -131,20 +125,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     setState(() => _loading = true);
 
     try {
-      final imageUrl = await _uploadProfileImage(user.uid);
+      final newImageUrl = await _uploadProfileImage(user.uid);
 
       await _firestore.collection("Users").doc(user.uid).update({
         "name": _nameController.text.trim(),
         "middleName": _middleNameController.text.trim(),
         "fathersName": _fathersNameController.text.trim(),
-        "profileImageUrl": imageUrl,
+        "profileImageUrl": newImageUrl,
         "locality": _locality,
         "location": _position != null
-            ? {
-          "lat": _position!.latitude,
-          "lng": _position!.longitude
-        }
+            ? {"lat": _position!.latitude, "lng": _position!.longitude}
             : null,
+
+        /// 🔥 IMPORTANT:
+        /// If profile picture was changed → reset face verification
+        "photo_verified": _profileImage != null ? false : true,
+
         "updatedAt": FieldValue.serverTimestamp(),
       });
 
@@ -161,68 +157,33 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   // ============================================================
-  // UI HELPERS (UNCHANGED)
+  // REUSABLE UI (MATCHES CREATE PROFILE UI)
   // ============================================================
 
-  Widget _gradientForm({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF6D0EB5), Color(0xFF4059F1)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 14,
-            offset: Offset(0, 6),
-          )
-        ],
-      ),
-      child: child,
-    );
-  }
-
-  InputDecoration _input(String label, IconData icon) {
-    return InputDecoration(
-      labelText: label,
-      labelStyle: const TextStyle(color: Colors.white70),
-      prefixIcon: Icon(icon, color: Colors.white70),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide.none,
-      ),
-    );
-  }
-
-  Widget _gradientButton({
+  Widget _textField({
+    required TextEditingController controller,
     required String label,
-    VoidCallback? onTap,
-    bool loading = false,
+    required IconData icon,
+    required ColorScheme scheme,
+    String? Function(String?)? validator,
+    bool enabled = true,
   }) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          gradient:
-          const LinearGradient(colors: [Color(0xFF6D0EB5), Color(0xFF4059F1)]),
+    return TextFormField(
+      controller: controller,
+      enabled: enabled,
+      validator: validator,
+      style: TextStyle(
+        color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
+      ),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+        prefixIcon: Icon(icon, color: scheme.onSurfaceVariant),
+        filled: true,
+        fillColor: scheme.surfaceVariant.withOpacity(0.4),
+        border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-        ),
-        child: Center(
-          child: loading
-              ? const CircularProgressIndicator(color: Colors.white)
-              : Text(
-            label,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.bold),
-          ),
+          borderSide: BorderSide.none,
         ),
       ),
     );
@@ -234,121 +195,168 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     if (_loading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return Scaffold(
+      backgroundColor: scheme.background,
       appBar: AppBar(
         title: const Text("Edit Profile"),
         centerTitle: true,
+        backgroundColor: scheme.background,
+        elevation: 0,
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: _gradientForm(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: GestureDetector(
-                    onTap: _pickImage,
-                    child: CircleAvatar(
-                      radius: 55,
-                      backgroundImage: _profileImage != null
-                          ? FileImage(_profileImage!)
-                          : (_existingImageUrl != null
-                          ? NetworkImage(_existingImageUrl!)
-                          : null) as ImageProvider?,
-                      backgroundColor: Colors.white24,
-                      child: (_profileImage == null &&
-                          _existingImageUrl == null)
-                          ? const Icon(Icons.camera_alt,
-                          size: 34, color: Colors.white)
-                          : null,
-                    ),
-                  ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              // ============================
+              // PROFILE PICTURE
+              // ============================
+              GestureDetector(
+                onTap: _pickImage,
+                child: CircleAvatar(
+                  radius: 62,
+                  backgroundImage: _profileImage != null
+                      ? FileImage(_profileImage!)
+                      : (_existingImageUrl != null
+                      ? NetworkImage(_existingImageUrl!)
+                      : null) as ImageProvider?,
+                  backgroundColor: scheme.surfaceVariant.withOpacity(0.35),
+                  child: (_profileImage == null && _existingImageUrl == null)
+                      ? Icon(Icons.camera_alt_rounded,
+                      size: 34, color: scheme.onSurfaceVariant)
+                      : null,
                 ),
+              ),
 
-                const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
-                TextFormField(
-                  controller: _nameController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: _input("Name", Icons.person),
-                  validator: (v) => v == null || v.isEmpty ? "Required" : null,
+              // Info Box (same style as create profile)
+              Container(
+                padding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceVariant.withOpacity(0.20),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.blue, width: 1.6),
                 ),
-                const SizedBox(height: 12),
-
-                TextFormField(
-                  controller: _middleNameController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration:
-                  _input("Middle Name", Icons.person_outline),
-                ),
-                const SizedBox(height: 12),
-
-                TextFormField(
-                  controller: _fathersNameController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration:
-                  _input("Father's Name", Icons.family_restroom),
-                  validator: (v) => v == null || v.isEmpty ? "Required" : null,
-                ),
-                const SizedBox(height: 12),
-
-                TextFormField(
-                  controller: _aadharController,
-                  enabled: false, // 🔒 lock Aadhar
-                  style: const TextStyle(color: Colors.white70),
-                  decoration:
-                  _input("Aadhar", Icons.credit_card),
-                ),
-
-                const SizedBox(height: 16),
-
-                Row(
+                child: Row(
                   children: [
+                    Icon(Icons.info_outline_rounded,
+                        size: 22, color: scheme.primary),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        "Locality: ${_locality ?? 'Unknown'}",
-                        style:
-                        const TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: _getLocation,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 8, horizontal: 16),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              Color(0xFF6D0EB5),
-                              Color(0xFF4059F1)
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(12),
+                        "If you update your profile photo, your AI face verification will reset.",
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.32,
+                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
                         ),
-                        child: const Text("Update",
-                            style: TextStyle(color: Colors.white)),
                       ),
                     )
                   ],
                 ),
+              ),
 
-                const SizedBox(height: 24),
+              const SizedBox(height: 26),
 
-                _gradientButton(
-                  label: "Update Profile",
-                  onTap: _loading ? null : _updateProfile,
-                  loading: _loading,
+              // NAME
+              _textField(
+                controller: _nameController,
+                label: "Name",
+                icon: Icons.person,
+                scheme: scheme,
+                validator: (v) => v == null || v.isEmpty ? "Required" : null,
+              ),
+              const SizedBox(height: 14),
+
+              // SURNAME
+              _textField(
+                controller: _middleNameController,
+                label: "Surname",
+                icon: Icons.badge_rounded,
+                scheme: scheme,
+              ),
+              const SizedBox(height: 14),
+
+              // FATHER'S NAME
+              _textField(
+                controller: _fathersNameController,
+                label: "Father's Name",
+                icon: Icons.man_4_rounded,
+                scheme: scheme,
+                validator: (v) => v == null || v.isEmpty ? "Required" : null,
+              ),
+              const SizedBox(height: 14),
+
+              // AADHAR (DISABLED)
+              _textField(
+                controller: _aadharController,
+                label: "Aadhar Number",
+                icon: Icons.credit_card,
+                scheme: scheme,
+                enabled: false,
+              ),
+              const SizedBox(height: 22),
+
+              // LOCALITY ROW
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      "Locality: ${_locality ?? "Unknown"}",
+                      style: TextStyle(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: _getLocation,
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: scheme.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text("Update"),
+                  )
+                ],
+              ),
+
+              const SizedBox(height: 32),
+
+              // UPDATE BUTTON
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _loading ? null : _updateProfile,
+                  style: ElevatedButton.styleFrom(
+                    elevation: 1,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: _loading
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : const Text(
+                    "Save Changes",
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

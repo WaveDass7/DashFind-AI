@@ -1,78 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dashfindai/Utils/mapStyle.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_gemini/flutter_gemini.dart';
-import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:permission_handler/permission_handler.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-// ------------------------------------------------------------------
-// COMPONENT: PULSING MIC INDICATOR (Gemini Style)
-// ------------------------------------------------------------------
-class VoicePulseIndicator extends StatefulWidget {
-  final bool isListening;
-  const VoicePulseIndicator({super.key, required this.isListening});
-
-  @override
-  State<VoicePulseIndicator> createState() => _VoicePulseIndicatorState();
-}
-
-class _VoicePulseIndicatorState extends State<VoicePulseIndicator>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.isListening) {
-      return Container(
-        width: 80,
-        height: 80,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.grey.shade300),
-        child: const Icon(Icons.mic_none, color: Colors.white, size: 40),
-      );
-    }
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return Stack(
-          alignment: Alignment.center,
-          children: [
-            Container(
-              width: 80 + (40 * _controller.value),
-              height: 80 + (40 * _controller.value),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.blue.withOpacity(0.3 * (1 - _controller.value)),
-              ),
-            ),
-            Container(
-              width: 80,
-              height: 80,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [Colors.blue, Colors.purple]),
-              ),
-              child: const Icon(Icons.mic, color: Colors.white, size: 40),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
+import '../../Utils/ProximityRadar.dart';
 
 // ------------------------------------------------------------------
 // MAIN WIDGET
@@ -86,165 +25,169 @@ class MetadataGeneratorWidgetPrompt extends StatefulWidget {
 
 class _MetadataGeneratorWidgetPromptState extends State<MetadataGeneratorWidgetPrompt> {
   final TextEditingController _descriptionController = TextEditingController();
-  final stt.SpeechToText _speech = stt.SpeechToText();
 
   bool _isLoading = false;
   Map<String, dynamic>? _pendingMetadata;
 
-  // Persistence Variables
-  String _previousTranscript = "";
-  String _currentSessionWords = "";
-  bool _isListeningByUser = false;
+  // LOCATION STATE
+  Position? _currentPosition;
+  String _locationAddress = "Fetching location...";
+  bool _isLocationLoading = false;
 
   @override
   void initState() {
     super.initState();
-    Gemini.init(apiKey: 'YOUR_API_KEY');
+    Gemini.init(apiKey: 'AIzaSyAyrlvqe1yLWGQQiXROY5mMEcAI3tkqgqg', enableDebugging: true);
+    _initializeLocation();
   }
 
   // ------------------------------------------------------------------
-  // RESTART LOGIC (The "Persistence Loop")
+  // LOCATION LOGIC (Standardized)
   // ------------------------------------------------------------------
-  void _restartListening() {
-    if (!_isListeningByUser) return;
 
-    // Buffer the text so far before restarting the mic
-    _previousTranscript = ("$_previousTranscript $_currentSessionWords").trim();
-    _currentSessionWords = "";
-
-    _startListeningInternal();
+  Future<void> _initializeLocation() async {
+    setState(() => _isLocationLoading = true);
+    try {
+      Position pos = await _getCurrentLocation();
+      await _updateLocationState(pos.latitude, pos.longitude);
+    } catch (e) {
+      setState(() {
+        _locationAddress = "Location not found. Tap to select.";
+        _isLocationLoading = false;
+      });
+    }
   }
+  Future<void> _updateLocationState(double lat, double lng) async {
+    setState(() => _isLocationLoading = true);
 
-  void _startListeningInternal() async {
-    await _speech.listen(
-      onResult: (result) {
-        setState(() {
-          _currentSessionWords = result.recognizedWords;
-        });
-      },
-      listenMode: stt.ListenMode.dictation,
-      onDevice: true, // Fixed: Placed correctly inside listen()
-      partialResults: true,
-      pauseFor: const Duration(seconds: 30),
-      listenFor: const Duration(minutes: 20),
-      cancelOnError: false,
-    );
-  }
+    String area = "Unknown Area";
 
-  void _showVoiceSearch() async {
-    var status = await Permission.microphone.request();
-    if (!status.isGranted) return;
-
-    _previousTranscript = _descriptionController.text;
-    _currentSessionWords = "";
-    _isListeningByUser = true;
-
-    await _speech.initialize(
-      onStatus: (status) {
-        debugPrint("STT Status: $status");
-        // If system stops but User didn't click "Stop", auto-restart
-        if ((status == 'done' || status == 'notListening') && _isListeningByUser) {
-          _restartListening();
+    try {
+      final placemarks = await placemarkFromCoordinates(lat, lng);
+      if (placemarks.isNotEmpty) {
+        final p = placemarks.first;
+        if ((p.subLocality ?? "").isNotEmpty) {
+          area = "${p.subLocality}, ${p.locality}";
+        } else if ((p.locality ?? "").isNotEmpty) {
+          area = p.locality!;
         }
-      },
-      onError: (val) => debugPrint("STT Error: $val"),
-    );
+      }
+    } catch (_) {
+      area = "Unknown Area ($lat, $lng)";
+    }
 
-    _startListeningInternal();
+    setState(() {
+      _currentPosition = Position(
+        latitude: lat,
+        longitude: lng,
+        timestamp: DateTime.now(),
+        accuracy: 10,
+        altitude: 0,
+        altitudeAccuracy: 0,
+        heading: 0,
+        headingAccuracy: 0,
+        speed: 0,
+        speedAccuracy: 0,
+      );
+      _locationAddress = area;
+      _isLocationLoading = false;
+    });
+  }
+
+
+  void _openLocationPicker() {
+    if (_currentPosition == null) return;
 
     showModalBottomSheet(
       context: context,
-      isDismissible: false,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
       builder: (context) {
-        return StatefulBuilder(builder: (context, setModalState) {
-          return Container(
-            height: MediaQuery.of(context).size.height * 0.6,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-            child: Column(
-              children: [
-                Text(
-                  _isListeningByUser ? "Gemini is listening..." : "Recording Paused",
-                  style: TextStyle(color: _isListeningByUser ? Colors.blue : Colors.grey, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 30),
+        final bool isDark = Theme.of(context).brightness == Brightness.dark;
+        final scheme = Theme.of(context).colorScheme;
 
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Text(
-                        ("$_previousTranscript $_currentSessionWords").trim().isEmpty
-                            ? "Start speaking about the item..."
-                            : ("$_previousTranscript $_currentSessionWords").trim(),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 20, height: 1.5),
-                      ),
+        LatLng tempTarget = LatLng(
+          _currentPosition!.latitude,
+          _currentPosition!.longitude,
+        );
+
+        return FractionallySizedBox(
+          heightFactor: 0.85,
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            child: Stack(
+              children: [
+                GoogleMap(
+                  initialCameraPosition: CameraPosition(
+                    target: tempTarget,
+                    zoom: 15,
+                  ),
+                  myLocationEnabled: true,
+                  myLocationButtonEnabled: true,
+                  zoomControlsEnabled: false,
+                  gestureRecognizers: {
+                    Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
+                  },
+                  onMapCreated: (controller) {
+                    if (isDark) {
+                      controller.setMapStyle(MapStyles.dark);
+                    } else {
+                      controller.setMapStyle(null);
+                    }
+                  },
+                  onCameraMove: (position) {
+                    tempTarget = position.target;
+                  },
+                ),
+                Center(
+                  child: SizedBox(
+                    width: 180,
+                    height: 180,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        ProximityRadar(color: scheme.primary, size: 180),
+                        const Icon(Icons.location_on, size: 48, color: Colors.red),
+                      ],
                     ),
                   ),
                 ),
-
-                const SizedBox(height: 20),
-                VoicePulseIndicator(isListening: _isListeningByUser),
-                const SizedBox(height: 40),
-
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.refresh, color: Colors.grey),
-                      onPressed: () {
-                        setModalState(() {
-                          _previousTranscript = "";
-                          _currentSessionWords = "";
-                        });
-                      },
+                Positioned(
+                  bottom: 24,
+                  left: 16,
+                  right: 16,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isDark ? scheme.primaryContainer : scheme.primary,
+                      foregroundColor: isDark ? scheme.onPrimaryContainer : scheme.onPrimary,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     ),
-                    GestureDetector(
-                      onTap: () {
-                        setModalState(() {
-                          if (_isListeningByUser) {
-                            _isListeningByUser = false;
-                            _speech.stop();
-                          } else {
-                            _isListeningByUser = true;
-                            _startListeningInternal();
-                          }
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                            color: _isListeningByUser ? Colors.black : Colors.red,
-                            shape: BoxShape.circle
-                        ),
-                        child: Icon(_isListeningByUser ? Icons.stop : Icons.play_arrow, color: Colors.white, size: 32),
-                      ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _updateLocationState(tempTarget.latitude, tempTarget.longitude);
+                    },
+                    child: const Text("Done", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: CircleAvatar(
+                    backgroundColor: Colors.white,
+                    child: IconButton(
+                      icon: const Icon(Icons.close, color: Colors.black),
+                      onPressed: () => Navigator.pop(context),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.check_circle, color: Colors.green, size: 35),
-                      onPressed: () {
-                        setState(() {
-                          _isListeningByUser = false;
-                          _speech.stop();
-                          _descriptionController.text = ("$_previousTranscript $_currentSessionWords").trim();
-                        });
-                        Navigator.pop(context);
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
-          );
-        });
+          ),
+        );
       },
-    ).then((_) {
-      _isListeningByUser = false;
-      _speech.stop();
-    });
+    );
   }
 
   // ------------------------------------------------------------------
@@ -253,82 +196,319 @@ class _MetadataGeneratorWidgetPromptState extends State<MetadataGeneratorWidgetP
   Future<void> _generateMetadata() async {
     if (_descriptionController.text.trim().isEmpty) return;
     setState(() => _isLoading = true);
+
     try {
+      // PROMPT UPDATED: To match the exact structure of "ListLostItem"
       final prompt = '''
-        Analyze this lost item description. Focus on: Brand, Colors, and Specific marks.
-        Description: "${_descriptionController.text}"
-        Return JSON format: {"summary": "string", "brand": "string", "color": "string", "marks": "string", "tags": []}
-      ''';
+You are an AI trained to identify lost items using global internet knowledge
+about brands, models, materials, technology, fashion, and product history.
+
+Analyze the following item description:
+
+"${_descriptionController.text}"
+
+Return ONLY JSON with the following structure:
+
+{
+  "summary": "Short clear title",
+  "tags": ["10 strong internet-aware keywords"],
+  "category": "General item category (Electronics, Wallet, Keys, Fashion, Jewelry, Bags, Personal Items, etc.)",
+  "brand_visible": "Try to infer brand using world knowledge. If unknown, guess possible brands based on description.",
+  "model_guess": "Possible model name if item resembles a common product.",
+  "color_primary": "Main color",
+  "color_secondary": "Secondary color if mentioned",
+  "material_look": "Common real-world materials for this item based on description (Metal, Plastic, Leather, Fabric)",
+  "estimated_value": "Realistic price estimate based on brand and type",
+  "damage_check": "Mentioned damage or 'Good Condition'",
+  "text_detected": "Any words, names, printed labels in the description",
+  "keyPoints": [
+     "3 to 6 unique identifiers that help match the lost item"
+  ]
+}
+
+Rules:
+- Use internet knowledge about brands & products.
+- If unsure, use best realistic guess.
+- Return only valid JSON.
+''';
+
       final response = await Gemini.instance.text(prompt);
       final raw = response?.output ?? "";
-      final cleanJson = raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+
+      final int start = raw.indexOf('{');
+      final int end = raw.lastIndexOf('}');
+      final String jsonString = (start != -1 && end != -1)
+          ? raw.substring(start, end + 1)
+          : raw;
+
       setState(() {
-        _pendingMetadata = json.decode(cleanJson);
+        _pendingMetadata = json.decode(jsonString);
         _isLoading = false;
       });
     } catch (e) {
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
+      _showSnackBar("Error analyzing text: $e", isError: true);
     }
   }
 
+  Future<void> _saveToFirebase() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      _showSnackBar('You must be logged in.', isError: true);
+      return;
+    }
+
+    if (_currentPosition == null) {
+      _showSnackBar('Please verify the location first.', isError: true);
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final docRef =
+      FirebaseFirestore.instance.collection('all_items').doc();
+
+      final geoPoint = GeoPoint(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+      );
+
+      final String summary =
+          (_pendingMetadata?['summary'] as String?) ?? 'Lost Item';
+
+      final List<String> tags = (_pendingMetadata?['tags'] is List)
+          ? List<String>.from(_pendingMetadata!['tags'])
+          : [];
+
+      final List<String> keyPoints = (_pendingMetadata?['keyPoints'] is List)
+          ? List<String>.from(_pendingMetadata!['keyPoints'])
+          : [];
+
+      // -------------------------------------------------------
+      // STEP 1 — Deactivate every existing item of this user
+      // -------------------------------------------------------
+      final QuerySnapshot existingItems = await FirebaseFirestore.instance
+          .collection('all_items')
+          .where('userId', isEqualTo: user.uid)
+          .get();
+
+      WriteBatch batch = FirebaseFirestore.instance.batch();
+
+      for (var doc in existingItems.docs) {
+        batch.update(doc.reference, {'is_active': false});
+      }
+
+      await batch.commit();
+
+      // -------------------------------------------------------
+      // STEP 2 — Add NEW PROMPT-BASED LOST ITEM as active
+      // -------------------------------------------------------
+      await docRef.set({
+        'docId': docRef.id,
+        'userId': user.uid,
+        'type': 'lost_item_prompt',
+        'summary': summary,
+        'tags': tags,
+        'key_points': keyPoints.join(''),
+        'location': geoPoint,
+        'location_address': _locationAddress,
+        'is_active': true,
+        'timestamp': Timestamp.now(),
+        'images': null,       // Explicitly null for text-only item
+      });
+
+      _showSnackBar('Item Listed Successfully!');
+
+      setState(() {
+        _descriptionController.clear();
+        _pendingMetadata = null;
+        _isLoading = false;
+      });
+
+    } catch (e) {
+      _showSnackBar('Save Error: $e', isError: true);
+      setState(() => _isLoading = false);
+    }
+  }
+
+  Future<Position> _getCurrentLocation() async {
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      await Geolocator.openLocationSettings();
+      throw Exception('Location services disabled.');
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) {
+        throw Exception('Location denied.');
+      }
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      await Geolocator.openAppSettings();
+      throw Exception('Location permanently denied.');
+    }
+
+    return await Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.best,
+    );
+  }
+
+  void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: isError ? Colors.red : Colors.green,
+    ));
+  }
+
+  // ------------------------------------------------------------------
+  // UI BUILD
+  // ------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: colorScheme.surface,
       appBar: AppBar(
-        title: const Text("Describe Your Item", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-        backgroundColor: Colors.white,
+        title: Text("Describe Your Item",
+            style: TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.bold)
+        ),
+        backgroundColor: colorScheme.surface,
         elevation: 0,
+        iconTheme: IconThemeData(color: colorScheme.onSurface),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
+            // 1. TEXT INPUT
             Container(
               decoration: BoxDecoration(
-                color: Colors.grey.shade50,
+                color: colorScheme.surfaceVariant.withOpacity(0.3),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(color: colorScheme.outlineVariant),
               ),
               child: TextField(
                 controller: _descriptionController,
                 maxLines: 6,
                 style: const TextStyle(fontSize: 17),
-                decoration: InputDecoration(
-                  hintText: "Found something? Tap the mic to describe it...",
+                decoration: const InputDecoration(
+                  hintText: "Type a detailed description here (e.g. 'Red Nike backpack with a broken zipper lost near Central Park')...",
                   border: InputBorder.none,
-                  contentPadding: const EdgeInsets.all(20),
-                  suffixIcon: Padding(
-                    padding: const EdgeInsets.only(top: 80, right: 10),
-                    child: IconButton(
-                      icon: const Icon(Icons.mic, color: Colors.blueAccent, size: 30),
-                      onPressed: _showVoiceSearch,
-                    ),
-                  ),
+                  contentPadding: EdgeInsets.all(20),
                 ),
-                onChanged: (_) => setState(() => _pendingMetadata = null),
+                onChanged: (_) {
+                  if (_pendingMetadata != null) setState(() => _pendingMetadata = null);
+                },
               ),
             ),
+
+            const SizedBox(height: 24),
+
+            // 2. LOCATION CARD (Standardized)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                  color: colorScheme.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                  boxShadow: [
+                    BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))
+                  ]
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                        color: Colors.orange.shade100,
+                        shape: BoxShape.circle
+                    ),
+                    child: Icon(Icons.location_on, color: Colors.orange.shade800),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text("Location",
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)
+                        ),
+                        const SizedBox(height: 4),
+                        _isLocationLoading
+                            ? const SizedBox(height: 15, width: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                            : Text(
+                          _locationAddress,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                      onPressed: _openLocationPicker,
+                      child: const Text("Change")
+                  )
+                ],
+              ),
+            ),
+
             const SizedBox(height: 25),
-            if (_pendingMetadata != null) _buildPreviewCard(),
+
+            // 3. ANALYSIS RESULT
+            if (_pendingMetadata != null) _buildPreviewCard(colorScheme),
             const SizedBox(height: 30),
+
+            // 4. ACTION BUTTON
             SizedBox(
               width: double.infinity,
               height: 60,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _pendingMetadata == null ? Colors.blueAccent : Colors.green,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  backgroundColor: _pendingMetadata == null
+                      ? colorScheme.primary               // theme primary
+                      : colorScheme.tertiaryContainer,     // theme accent for success
+                  foregroundColor: colorScheme.onPrimary,   // dynamic text/icon contrast
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
                 ),
-                onPressed: _isLoading ? null : (_pendingMetadata == null ? _generateMetadata : _saveListing),
+                onPressed: _isLoading
+                    ? null
+                    : (_pendingMetadata == null ? _generateMetadata : _saveToFirebase),
                 child: _isLoading
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : Text(
-                  _pendingMetadata == null ? "Generate Metadata" : "Save Listing",
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                    ? CircularProgressIndicator(
+                  color: colorScheme.onPrimary,
+                )
+                    : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _pendingMetadata == null ? Icons.auto_awesome : Icons.check_circle,
+                      color: colorScheme.onPrimary,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _pendingMetadata == null ? "Analyze Text" : "Save Listing",
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: colorScheme.onPrimary,   // theme text color
+                      ),
+                    ),
+                  ],
                 ),
-              ),
+              )
             ),
           ],
         ),
@@ -336,22 +516,40 @@ class _MetadataGeneratorWidgetPromptState extends State<MetadataGeneratorWidgetP
     );
   }
 
-  Widget _buildPreviewCard() {
+  Widget _buildPreviewCard(ColorScheme scheme) {
+    final tags = (_pendingMetadata!['tags'] as List).take(5).toList();
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.blue.shade50.withOpacity(0.5),
+        color: scheme.primaryContainer.withOpacity(0.3),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.blue.shade100),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(_pendingMetadata!['summary'], style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.blue)),
-          const Divider(height: 30),
-          _row(Icons.label_outline, "Brand", _pendingMetadata!['brand']),
-          _row(Icons.palette_outlined, "Color", _pendingMetadata!['color']),
-          _row(Icons.history_edu_outlined, "Details", _pendingMetadata!['marks']),
+          Row(children: [
+            Icon(Icons.analytics, color: scheme.primary),
+            const SizedBox(width: 8),
+            Text("AI Analysis", style: TextStyle(fontWeight: FontWeight.bold, color: scheme.primary)),
+          ]),
+          const Divider(),
+          Text(_pendingMetadata!['summary'] ?? "Item", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          _row(Icons.label_outline, "Category", _pendingMetadata!['category'] ?? "Unknown"),
+          _row(Icons.palette_outlined, "Color", _pendingMetadata!['color_primary'] ?? "Unknown"),
+          _row(Icons.branding_watermark, "Brand", _pendingMetadata!['brand_visible'] ?? "Unknown"),
+
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            children: tags.map((t) => Chip(
+              label: Text(t, style: const TextStyle(fontSize: 12)),
+              backgroundColor: scheme.surface,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            )).toList(),
+          )
         ],
       ),
     );
@@ -359,19 +557,15 @@ class _MetadataGeneratorWidgetPromptState extends State<MetadataGeneratorWidgetP
 
   Widget _row(IconData icon, String title, String val) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: Colors.blueGrey),
+          Icon(icon, size: 16, color: Colors.grey),
           const SizedBox(width: 10),
-          Text("$title: ", style: const TextStyle(fontWeight: FontWeight.w600)),
-          Expanded(child: Text(val, style: const TextStyle(color: Colors.black87))),
+          Text("$title: ", style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          Expanded(child: Text(val, style: const TextStyle(fontSize: 14))),
         ],
       ),
     );
-  }
-
-  Future<void> _saveListing() async {
-    print("Saving to database...");
   }
 }

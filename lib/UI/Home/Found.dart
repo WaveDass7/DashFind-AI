@@ -1,15 +1,23 @@
+import 'dart:async'; // Added
 import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:dashfindai/Utils/mapStyle.dart'; // Added
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart'; // Added
+import 'package:flutter/gestures.dart'; // Added
 import 'package:flutter/material.dart';
 import 'package:flutter_gemini/flutter_gemini.dart';
+import 'package:geocoding/geocoding.dart'; // Added
 import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart'; // Added
+
+import '../../Utils/ProximityRadar.dart'; // Added
 
 // ------------------------------------------------------------------
-// DATA MODEL
+// DATA MODEL (Unchanged)
 // ------------------------------------------------------------------
 class ImageMetadata {
   final String summary;
@@ -58,10 +66,192 @@ class _FoundState extends State<Found> {
   Map<String, dynamic>? _parsedMetadata;
   List<String> _tags = [];
 
+  // LOCATION STATE (NEW)
+  Position? _currentPosition;
+  String _locationAddress = "Fetching location...";
+  bool _isLocationLoading = false;
+
   @override
   void initState() {
     super.initState();
     Gemini.init(apiKey: 'AIzaSyAyrlvqe1yLWGQQiXROY5mMEcAI3tkqgqg', enableDebugging: true);
+    // Fetch initial location on startup (NEW)
+    _initializeLocation();
+  }
+
+  // ------------------------------------------------------------------
+  // LOCATION LOGIC (NEW)
+  // ------------------------------------------------------------------
+
+  Future<void> _initializeLocation() async {
+    setState(() => _isLocationLoading = true);
+    try {
+      Position pos = await _getCurrentLocation();
+      await _updateLocationState(pos.latitude, pos.longitude);
+    } catch (e) {
+      setState(() {
+        _locationAddress = "Location not found. Tap to select.";
+        _isLocationLoading = false;
+      });
+    }
+  }
+
+  Future<void> _updateLocationState(double lat, double lng) async {
+    setState(() => _isLocationLoading = true);
+
+    try {
+      final List<Placemark> placemarks = await placemarkFromCoordinates(lat, lng);
+      final Placemark place = placemarks.isNotEmpty ? placemarks.first : Placemark();
+
+      String area = '';
+      if ((place.subLocality ?? '').isNotEmpty) {
+        area = "${place.subLocality}, ${place.locality}";
+      } else if ((place.locality ?? '').isNotEmpty) {
+        area = place.locality!;
+      } else {
+        area = "Unknown Area";
+      }
+
+      setState(() {
+        _currentPosition = Position(
+          longitude: lng,
+          latitude: lat,
+          timestamp: DateTime.now(),
+          accuracy: 0,
+          altitude: 0,
+          altitudeAccuracy: 0,
+          heading: 0,
+          headingAccuracy: 0,
+          speed: 0,
+          speedAccuracy: 0,
+        );
+        _locationAddress = area;
+        _isLocationLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _locationAddress = "Unknown Area ($lat, $lng)";
+        _isLocationLoading = false;
+      });
+    }
+  }
+
+  void _openLocationPicker() {
+    if (_currentPosition == null) return;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        final bool isDark = Theme.of(context).brightness == Brightness.dark;
+        final scheme = Theme.of(context).colorScheme;
+
+        LatLng tempTarget = LatLng(
+          _currentPosition!.latitude,
+          _currentPosition!.longitude,
+        );
+
+        GoogleMapController? mapController;
+
+        return FractionallySizedBox(
+          heightFactor: 0.85,
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            child: Stack(
+              children: [
+                // ================= MAP =================
+                GoogleMap(
+                  initialCameraPosition: CameraPosition(
+                    target: tempTarget,
+                    zoom: 15,
+                  ),
+                  myLocationEnabled: true,
+                  myLocationButtonEnabled: true,
+                  zoomControlsEnabled: false,
+                  gestureRecognizers: {
+                    Factory<OneSequenceGestureRecognizer>(
+                          () => EagerGestureRecognizer(),
+                    ),
+                  },
+                  onMapCreated: (controller) {
+                    mapController = controller;
+                    if (isDark) {
+                      controller.setMapStyle(MapStyles.dark);
+                    } else {
+                      controller.setMapStyle(null);
+                    }
+                  },
+                  onCameraMove: (position) {
+                    tempTarget = position.target;
+                  },
+                ),
+
+                // ================= CENTER PIN =================
+                Center(
+                  child: SizedBox(
+                    width: 180,
+                    height: 180,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        ProximityRadar(
+                          color: scheme.primary,
+                          size: 180,
+                        ),
+                        const Icon(
+                          Icons.location_on,
+                          size: 48,
+                          color: Colors.red,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // ================= DONE BUTTON =================
+                Positioned(
+                  bottom: 24,
+                  left: 16,
+                  right: 16,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isDark ? scheme.primaryContainer : scheme.primary,
+                      foregroundColor: isDark ? scheme.onPrimaryContainer : scheme.onPrimary,
+                      elevation: isDark ? 0 : 2,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      _updateLocationState(tempTarget.latitude, tempTarget.longitude);
+                    },
+                    child: const Text(
+                      "Done",
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+
+                // ================= CLOSE =================
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: CircleAvatar(
+                    backgroundColor: Colors.white,
+                    child: IconButton(
+                      icon: const Icon(Icons.close, color: Colors.black),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   // ------------------------------------------------------------------
@@ -76,7 +266,7 @@ class _FoundState extends State<Found> {
   }
 
   // ------------------------------------------------------------------
-  // STEP 1: GENERATE METADATA (AI)
+  // STEP 1: GENERATE METADATA (AI) - (Unchanged)
   // ------------------------------------------------------------------
   Future<void> _generateMetadata() async {
     setState(() => _isLoading = true);
@@ -136,30 +326,44 @@ Return only valid JSON.
   }
 
   // ------------------------------------------------------------------
-  // STEP 2: UPLOAD IMAGES & SAVE TO FIRESTORE
+  // STEP 2: UPLOAD IMAGES & SAVE TO FIRESTORE (UPDATED)
   // ------------------------------------------------------------------
   Future<void> _saveToFirebase() async {
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
       _showSnackBar('You must be logged in.', isError: true);
+      return;
+    }
+
+    // Ensure location exists
+    if (_currentPosition == null) {
+      _showSnackBar('Please verify the location first.', isError: true);
       return;
     }
 
     setState(() => _isLoading = true);
 
     try {
-      final Position position = await _getCurrentLocation();
-      final geoPoint = GeoPoint(position.latitude, position.longitude);
+      final geoPoint = GeoPoint(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+      );
 
       final docRef = FirebaseFirestore.instance.collection('all_items').doc();
 
+      // --------------------------
+      // STEP 1 — Upload All Images
+      // --------------------------
       List<String> imageUrls = [];
       try {
         final uploadTasks = widget.images.map((file) async {
-          final String fileName = '${DateTime.now().millisecondsSinceEpoch}_${file.path.split('/').last}';
+          final String fileName =
+              '${DateTime.now().millisecondsSinceEpoch}_${file.path.split('/').last}';
+
           final Reference ref = FirebaseStorage.instance
               .ref()
-              .child('lost_items_images')
+              .child('found_items_images')
               .child(docRef.id)
               .child(fileName);
 
@@ -172,16 +376,39 @@ Return only valid JSON.
         throw Exception("Image upload failed: $e");
       }
 
-      final String summary = (_parsedMetadata!['summary'] as String?) ?? 'Found Item';
+      // --------------------------
+      // Extract Parsed Metadata
+      // --------------------------
+      final String summary =
+          (_parsedMetadata?['summary'] as String?) ?? 'Found Item';
 
-      final List<String> tags = (_parsedMetadata!['tags'] is List)
+      final List<String> tags = (_parsedMetadata?['tags'] is List)
           ? List<String>.from(_parsedMetadata!['tags'])
           : [];
 
-      final List<String> keyPoints = (_parsedMetadata!['keyPoints'] is List)
+      final List<String> keyPoints = (_parsedMetadata?['keyPoints'] is List)
           ? List<String>.from(_parsedMetadata!['keyPoints'])
           : [];
 
+      // -------------------------------------------------------
+      // STEP 2 — Deactivate ALL previous items of this user
+      // -------------------------------------------------------
+      final QuerySnapshot existingItems = await FirebaseFirestore.instance
+          .collection('all_items')
+          .where('userId', isEqualTo: user.uid)
+          .get();
+
+      WriteBatch batch = FirebaseFirestore.instance.batch();
+
+      for (var doc in existingItems.docs) {
+        batch.update(doc.reference, {'is_active': false});
+      }
+
+      await batch.commit();
+
+      // -------------------------------------------------------
+      // STEP 3 — Create the new FOUND item with is_active = TRUE
+      // -------------------------------------------------------
       await docRef.set({
         'docId': docRef.id,
         'userId': user.uid,
@@ -190,6 +417,8 @@ Return only valid JSON.
         'tags': tags,
         'key_points': keyPoints.join(''),
         'location': geoPoint,
+        'location_address': _locationAddress,
+        'is_active': true,
         'timestamp': Timestamp.now(),
         'images': imageUrls,
       });
@@ -218,11 +447,8 @@ Return only valid JSON.
 
   void _showSnackBar(String message, {bool isError = false}) {
     if (!mounted) return;
-
-    // Theme-aware Snackbars
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(message, style: TextStyle(color: isError ? colorScheme.onError : colorScheme.onPrimary)),
       backgroundColor: isError ? colorScheme.error : Colors.green.shade700,
@@ -234,34 +460,30 @@ Return only valid JSON.
   // ------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
-    // Access Theme Data
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
 
-    // Determine Button State
     final bool isStepTwo = _parsedMetadata != null;
 
     String buttonText = "1. Analyze Images";
-    Color buttonColor = colorScheme.primary; // Replaced Colors.black
+    Color buttonColor = colorScheme.primary;
     Color buttonFgColor = colorScheme.onPrimary;
     IconData buttonIcon = Icons.auto_awesome;
 
     if (isStepTwo) {
       buttonText = "2. List Found Item";
-      buttonColor = Colors.green.shade700; // Kept distinct for success state
+      buttonColor = Colors.green.shade700;
       buttonFgColor = Colors.white;
       buttonIcon = Icons.check_circle;
     }
 
     return Scaffold(
-      // Removed backgroundColor: Colors.white so it uses theme default
       appBar: AppBar(
         title: Text('Found Item Details',
             style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)
         ),
         elevation: 0.5,
-        // Remove manual leading/backgroundColor to respect theme
       ),
       body: Stack(
         children: [
@@ -291,15 +513,83 @@ Return only valid JSON.
 
                 const SizedBox(height: 24),
 
+                // ------------------------------------------------------------------
+                // NEW: LOCATION WIDGET & NOTE
+                // ------------------------------------------------------------------
+
+                // Note Text
+                Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 16, color: colorScheme.secondary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        "Where did you find this item? Precise location helps return it.",
+                        style: TextStyle(fontSize: 12, color: colorScheme.secondary, fontStyle: FontStyle.italic),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+
+                // Location Card
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                      color: colorScheme.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: colorScheme.outlineVariant),
+                      boxShadow: [
+                        BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2))
+                      ]
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                            color: Colors.orange.shade100,
+                            shape: BoxShape.circle
+                        ),
+                        child: Icon(Icons.location_on, color: Colors.orange.shade800),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text("Found Location",
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)
+                            ),
+                            const SizedBox(height: 4),
+                            _isLocationLoading
+                                ? const SizedBox(height: 15, width: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                                : Text(
+                              _locationAddress,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                          onPressed: _openLocationPicker,
+                          child: const Text("Change")
+                      )
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 24),
+
                 // AI RESULT PREVIEW (Visible only after Step 1)
                 if (isStepTwo) ...[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      // Replaced Colors.blue.shade50
                       color: colorScheme.primaryContainer.withOpacity(0.4),
                       borderRadius: BorderRadius.circular(12),
-                      // Replaced Colors.blue.shade100
                       border: Border.all(color: colorScheme.outlineVariant),
                     ),
                     child: Column(
@@ -322,7 +612,7 @@ Return only valid JSON.
                           spacing: 6,
                           children: _tags.map((t) => Chip(
                             label: Text(t, style: textTheme.labelSmall),
-                            backgroundColor: colorScheme.surface, // Replaced Colors.white
+                            backgroundColor: colorScheme.surface,
                             side: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
                             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           )).toList(),

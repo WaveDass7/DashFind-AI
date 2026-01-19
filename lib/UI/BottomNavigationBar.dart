@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,7 +36,45 @@ class _BottomNavBarState extends State<BottomNavBar> {
   void initState() {
     super.initState();
     _checkIfSignedIn();
+    _saveFcmToken();
     _selectedIndex = widget.page ?? 0;
+  }
+
+  Future<void> _saveFcmToken() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final messaging = FirebaseMessaging.instance;
+
+    // 🔔 Request permission (important for iOS)
+    await messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    // 📲 Get FCM token
+    final token = await messaging.getToken();
+    if (token == null) return;
+
+    final tokenRef = FirebaseFirestore.instance
+        .collection('user_tokens')
+        .doc(user.uid);
+
+    await tokenRef.set({
+      'uid': user.uid,
+      'token': token,
+      'platform': Theme.of(context).platform.name,
+      'updated_at': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    // 🔁 Listen for token refresh (VERY IMPORTANT)
+    FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+      await tokenRef.update({
+        'token': newToken,
+        'updated_at': FieldValue.serverTimestamp(),
+      });
+    });
   }
 
   void _checkIfSignedIn() async {
@@ -78,20 +117,19 @@ class _BottomNavBarState extends State<BottomNavBar> {
       ),
     );
 
-    return Scaffold(
-      extendBody: true,
+    return  Scaffold(
 
-      body: Center(
-        child: _widgetOptions.elementAt(
-          _selectedIndex < _widgetOptions.length ? _selectedIndex : 0,
-        ),
+      body: _widgetOptions.elementAt(
+        _selectedIndex < _widgetOptions.length ? _selectedIndex : 0,
       ),
 
-      // ✅ FIXED BOTTOM NAV (NO OVERFLOW)
       bottomNavigationBar: SafeArea(
         top: false,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: const BorderRadius.only(
+            topLeft: Radius.circular(22),
+            topRight: Radius.circular(22),
+          ),
           child: BottomNavigationBar(
             currentIndex: _selectedIndex,
             onTap: (index) {
@@ -101,12 +139,11 @@ class _BottomNavBarState extends State<BottomNavBar> {
             },
 
             backgroundColor: scheme.surface,
-            elevation: 0,
+            elevation: 12,
             type: BottomNavigationBarType.fixed,
 
             selectedItemColor: scheme.primary,
-            unselectedItemColor:
-            scheme.onSurface.withOpacity(0.5),
+            unselectedItemColor: scheme.onSurface.withOpacity(0.5),
 
             selectedIconTheme: IconThemeData(
               color: scheme.primary,
@@ -114,7 +151,7 @@ class _BottomNavBarState extends State<BottomNavBar> {
             ),
             unselectedIconTheme: IconThemeData(
               color: scheme.onSurface.withOpacity(0.5),
-              size: 26,
+              size: 24,
             ),
 
             showSelectedLabels: true,
